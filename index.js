@@ -1,14 +1,14 @@
 const express = require("express");
 const mysql = require("mysql2");
+const axios = require("axios");
 
 const app = express();
 const PORT = 3000;
 
 app.use(express.json());
 
-// ===============================
-// Koneksi Database
-// ===============================
+
+// KONEKSI DATABASE
 const db = mysql.createConnection({
     host: "localhost",
     user: "root",
@@ -24,230 +24,713 @@ db.connect((err) => {
     }
 });
 
-// ===============================
-// Route Home
-// ===============================
+// TELEGRAM BOT
+const TELEGRAM_TOKEN = "8676825297:AAFkxZJa6apQ81tFyIdTHBhp-r0rhbZQmu8";
+const CHAT_ID = "7320827027";
+
+function sendTelegram(message) {
+
+    console.log("🚀 Mengirim Telegram...");
+
+    const url = `https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage`;
+
+    axios.post(url, {
+        chat_id: CHAT_ID,
+        text: message
+    })
+        .then((res) => {
+            console.log("📩 Telegram terkirim");
+            console.log(res.data);
+        })
+        .catch(err => {
+            console.error("❌ Error Telegram:");
+            console.error(err.response?.data || err.message);
+        });
+}
+
+// HOME
 app.get("/", (req, res) => {
     res.redirect("/dashboard");
 });
 
-// ===============================
-// POST: Simpan Data Sensor
-// ===============================
+// POST SENSOR
 app.post("/sensor", (req, res) => {
-    const { temperature, humidity, rain, light } = req.body;
+
+    const { temperature, humidity, rain, light, device_name } = req.body;
 
     const sql = `
-        INSERT INTO sensor_logs (temperature, humidity, rain, light)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO sensor_logs
+        (temperature, humidity, rain, light, device_name)
+        VALUES (?, ?, ?, ?, ?)
     `;
 
-    db.query(sql, [temperature, humidity, rain, light], (err) => {
-        if (err) {
-            console.error("❌ Gagal menyimpan data:", err);
-            return res.status(500).json({ message: "Gagal menyimpan data" });
-        }
+    // TELEGRAM
+    if (rain == 1) {
 
-        res.json({
-            message: "✅ Data sensor berhasil disimpan!",
-            data: req.body
-        });
-    });
+        sendTelegram(`
+⚠️ HUJAN TERDETEKSI!
+
+🌡 Suhu : ${temperature}°C
+💧 Humidity : ${humidity}%
+🚪 Jemuran otomatis masuk
+        `);
+
+    }
+
+    db.query(
+        sql,
+        [temperature, humidity, rain, light, device_name || "Jemuran Utama"],
+        (err) => {
+
+            if (err) {
+                console.error("❌ Gagal simpan:", err);
+
+                return res.status(500).json({
+                    message: "Gagal simpan data"
+                });
+            }
+
+            res.json({
+                message: "✅ Data sensor berhasil disimpan!",
+                data: req.body
+            });
+
+        }
+    );
+
 });
 
-// ===============================
-// GET: Ambil Semua Data Sensor
-// ===============================
+// GET SENSOR
 app.get("/sensor", (req, res) => {
-    const sql = "SELECT * FROM sensor_logs ORDER BY created_at DESC";
+
+    const sql =
+        "SELECT * FROM sensor_logs ORDER BY created_at DESC";
 
     db.query(sql, (err, results) => {
+
         if (err) {
-            console.error("❌ Gagal mengambil data:", err);
-            return res.status(500).json({ message: "Gagal mengambil data" });
+
+            console.error("❌ Gagal ambil data:", err);
+
+            return res.status(500).json({
+                message: "Gagal ambil data"
+            });
+
         }
 
         res.json(results);
+
     });
+
 });
 
-// ===============================
+// DELETE SENSOR
+app.delete("/sensor/:id", (req, res) => {
+
+    const id = req.params.id;
+
+    db.query(
+        "DELETE FROM sensor_logs WHERE id=?",
+        [id],
+        (err) => {
+
+            if (err) {
+                return res.status(500).json({
+                    message: "Gagal hapus"
+                });
+            }
+
+            res.json({
+                message: "Data berhasil dihapus"
+            });
+
+        }
+    );
+
+});
+
 // DASHBOARD
-// ===============================
 app.get("/dashboard", (req, res) => {
+
     res.send(`
 <!DOCTYPE html>
 <html>
+
 <head>
-    <title>Smart Clothesline Dashboard</title>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <style>
-        body { font-family: Arial; padding: 20px; }
-        .card {
-            padding: 15px;
-            margin-bottom: 20px;
-            background: #f4f4f4;
-            border-radius: 8px;
-        }
-    </style>
+
+<title>Smart Clothesline Dashboard</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+
+:root{
+--bg:#f3f6fb;
+--card:#ffffff;
+--text:#111827;
+}
+
+.dark{
+--bg:#0f172a;
+--card:#1e293b;
+--text:#f8fafc;
+}
+
+body{
+margin:0;
+font-family:Segoe UI;
+background:var(--bg);
+color:var(--text);
+transition:.3s;
+}
+
+.container{
+max-width:1200px;
+margin:auto;
+padding:20px;
+}
+
+h1{
+text-align:center;
+margin-bottom:30px;
+}
+
+.grid{
+display:grid;
+grid-template-columns:repeat(auto-fit,minmax(240px,1fr));
+gap:20px;
+}
+
+.card{
+background:var(--card);
+padding:20px;
+border-radius:18px;
+box-shadow:0 10px 25px rgba(0,0,0,.08);
+transition:.3s;
+}
+
+.card:hover{
+transform:translateY(-5px);
+}
+
+.big{
+grid-column:span 2;
+}
+
+.value{
+font-size:32px;
+font-weight:bold;
+margin-top:10px;
+}
+
+.status{
+font-size:24px;
+font-weight:bold;
+margin-top:10px;
+}
+
+.green{
+color:#22c55e;
+}
+
+.red{
+color:#ef4444;
+}
+
+button{
+padding:10px 16px;
+border:none;
+border-radius:10px;
+cursor:pointer;
+margin:5px;
+font-weight:bold;
+}
+
+.toggle{
+position:fixed;
+right:20px;
+top:20px;
+}
+
+canvas{
+max-height:350px;
+}
+
+</style>
+
 </head>
+
 <body>
 
-<h1>📊 Smart Clothesline Monitoring</h1>
+<button class="toggle" onclick="toggleDark()">
+🌙
+</button>
+
+<div class="container">
+
+<h1>
+📊 Smart Clothesline Dashboard
+</h1>
+
+<select id="deviceSelect" onchange="load()">
+
+<option value="all">
+Semua Device
+</option>
+
+<option value="Jemuran Utama">
+Jemuran Utama
+</option>
+
+<option value="Jemuran Belakang">
+Jemuran Belakang
+</option>
+
+<option value="Jemuran Atap">
+Jemuran Atap
+</option>
+
+</select>
+
+<br><br>
+
+<div class="grid">
 
 <div class="card">
-    <h3>🌡 Suhu Terakhir: <span id="temp">-</span> °C</h3>
-    <h3>💧 Kelembaban Terakhir: <span id="hum">-</span> %</h3>
-    <h3>🌧 Status Cuaca: <span id="rainStatus">-</span></h3>
-    <h3>🚪 Status Jemuran: <span id="clothesStatus">-</span></h3>
-
-    <br>
-    <button onclick="simulateRain(1)">🌧 Simulasi Hujan</button>
-    <button onclick="simulateRain(0)">☀ Simulasi Tidak Hujan</button>
-
-    <br><br>
-    <h3>⚙ Mode: <span id="modeStatus">AUTO</span></h3>
-    <button onclick="setMode('AUTO')">AUTO</button>
-    <button onclick="setMode('MANUAL')">MANUAL</button>
-
-    <br><br>
-    <div id="manualControls" style="display:none;">
-        <button onclick="setManual('MASUK')">🔴 Paksa MASUK</button>
-        <button onclick="setManual('KELUAR')">🟢 Paksa KELUAR</button>
-    </div>
+🌡 Suhu
+<div id="temp" class="value">-</div>
 </div>
 
-<canvas id="chartTemp"></canvas>
-<br/>
-<canvas id="chartHum"></canvas>
+<div class="card">
+💧 Kelembaban
+<div id="hum" class="value">-</div>
+</div>
+
+<div class="card">
+🌧 Cuaca
+<div id="rain" class="status">-</div>
+</div>
+
+<div class="card">
+🚪 Jemuran
+<div id="cloth" class="status">-</div>
+</div>
+
+<div class="card">
+📡 Device
+<div id="device" class="status">-</div>
+</div>
+
+<div class="card big">
+
+⚙️ Mode :
+<span id="mode">AUTO</span>
+
+<br><br>
+
+<button onclick="setMode('AUTO')">
+AUTO
+</button>
+
+<button onclick="setMode('MANUAL')">
+MANUAL
+</button>
+
+<div id="manual" style="display:none;">
+
+<button onclick="setManual('MASUK')">
+MASUK
+</button>
+
+<button onclick="setManual('KELUAR')">
+KELUAR
+</button>
+
+</div>
+
+<br><br>
+
+<button onclick="simulateRain(1)">
+🌧 Simulasi Hujan
+</button>
+
+<button onclick="simulateRain(0)">
+☀️ Simulasi Cerah
+</button>
+
+</div>
+
+<div class="card big">
+<canvas id="c1"></canvas>
+</div>
+
+<div class="card big">
+<canvas id="c2"></canvas>
+</div>
+
+</div>
+</div>
 
 <script>
-let chartTemp;
-let chartHum;
+
+let chart1;
+let chart2;
 
 let mode = "AUTO";
-let manualStatus = null;
+let manual = null;
 
-function loadData(){
-    fetch("/sensor")
-        .then(res => res.json())
-        .then(data => {
+function load(){
+const selected =
+document.getElementById("deviceSelect").value;
 
-            if(data.length === 0) return;
+fetch("/sensor")
 
-            const temps = data.map(d => d.temperature).reverse();
-            const hums = data.map(d => d.humidity).reverse();
-            const labels = data.map(d => d.id).reverse();
+.then(r=>r.json())
 
-            document.getElementById("temp").innerText = data[0].temperature;
-            document.getElementById("hum").innerText = data[0].humidity;
+.then(d=>{
+    if(selected !== "all"){
 
-            const rainValue = data[0].rain;
-            const rainElement = document.getElementById("rainStatus");
-            const clothesElement = document.getElementById("clothesStatus");
+d = d.filter(
+x => x.device_name === selected
+);
 
-            // Status Cuaca
-            if(rainValue == 1){
-                rainElement.innerText = "🔴 HUJAN";
-                rainElement.style.color = "red";
-            } else {
-                rainElement.innerText = "🟢 TIDAK HUJAN";
-                rainElement.style.color = "green";
-            }
-
-            // Mode Logic
-            if(mode === "MANUAL" && manualStatus !== null){
-                clothesElement.innerText =
-                    manualStatus === "MASUK"
-                    ? "🔴 MASUK (MANUAL)"
-                    : "🟢 KELUAR (MANUAL)";
-
-                clothesElement.style.color =
-                    manualStatus === "MASUK" ? "red" : "green";
-            } else {
-                if(rainValue == 1){
-                    clothesElement.innerText = "🔴 MASUK (AUTO)";
-                    clothesElement.style.color = "red";
-                } else {
-                    clothesElement.innerText = "🟢 KELUAR (AUTO)";
-                    clothesElement.style.color = "green";
-                }
-            }
-
-            if(chartTemp) chartTemp.destroy();
-            if(chartHum) chartHum.destroy();
-
-            chartTemp = new Chart(document.getElementById("chartTemp"), {
-                type: 'line',
-                data: {
-                    labels: labels,
-                    datasets: [{
-                        label: 'Suhu (°C)',
-                        data: temps,
-                        borderWidth: 2
-                    }]
-                }
-            });
-
-            chartHum = new Chart(document.getElementById("chartHum"), {
-                type: 'line',
-                data: {
-                    labels: labels,
-                    datasets: [{
-                        label: 'Kelembaban (%)',
-                        data: hums,
-                        borderWidth: 2
-                    }]
-                }
-            });
-        });
 }
 
-function setMode(selectedMode){
-    mode = selectedMode;
-    document.getElementById("modeStatus").innerText = selectedMode;
+if(d.length===0) return;
 
-    if(mode === "MANUAL"){
-        document.getElementById("manualControls").style.display = "block";
-    } else {
-        document.getElementById("manualControls").style.display = "none";
-        manualStatus = null;
-    }
+document.getElementById("temp")
+.innerText = d[0].temperature+"°C";
 
-    loadData();
+document.getElementById("hum")
+.innerText = d[0].humidity+"%";
+
+const rain = d[0].rain;
+
+const rainEl = document.getElementById("rain");
+
+const clothEl = document.getElementById("cloth");
+
+const deviceEl = document.getElementById("device");
+
+// CUACA
+rainEl.innerText =
+rain == 1 ? "HUJAN" : "CERAH";
+
+rainEl.className =
+rain == 1 ? "status red" : "status green";
+
+// JEMURAN
+if(mode==="MANUAL" && manual){
+
+clothEl.innerText = manual;
+
+clothEl.className =
+manual==="MASUK"
+? "status red"
+: "status green";
+
+}else{
+
+clothEl.innerText =
+rain == 1 ? "MASUK" : "KELUAR";
+
+clothEl.className =
+rain == 1 ? "status red" : "status green";
+
 }
 
-function setManual(status){
-    manualStatus = status;
-    loadData();
+// ONLINE / OFFLINE
+const lastTime =
+new Date(d[0].created_at);
+
+const now =
+new Date();
+
+const diff =
+(now - lastTime) / 1000;
+
+if(diff <= 10){
+
+deviceEl.innerText = "🟢 ONLINE";
+deviceEl.className = "status green";
+
+}else{
+
+deviceEl.innerText = "🔴 OFFLINE";
+deviceEl.className = "status red";
+
+}
+
+// CHART
+const labels =
+d.map(x =>
+new Date(x.created_at)
+.toLocaleTimeString()
+).reverse();
+
+const temp =
+d.map(x => x.temperature).reverse();
+
+const hum =
+d.map(x => x.humidity).reverse();
+
+if(chart1) chart1.destroy();
+if(chart2) chart2.destroy();
+
+chart1 = new Chart(c1,{
+type:'line',
+data:{
+labels,
+datasets:[{
+label:'Suhu',
+data:temp,
+borderWidth:3
+}]
+}
+});
+
+chart2 = new Chart(c2,{
+type:'line',
+data:{
+labels,
+datasets:[{
+label:'Kelembaban',
+data:hum,
+borderWidth:3
+}]
+}
+});
+
+});
+
+}
+
+function setMode(m){
+
+mode = m;
+
+document.getElementById("mode")
+.innerText = m;
+
+document.getElementById("manual")
+.style.display =
+m==="MANUAL"
+? "block"
+: "none";
+
+load();
+
+}
+
+function setManual(s){
+
+manual = s;
+
+load();
+
 }
 
 function simulateRain(value){
-    fetch("/sensor", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-            temperature: Math.floor(Math.random()*5)+28,
-            humidity: Math.floor(Math.random()*20)+60,
-            rain: value,
-            light: value == 1 ? 300 : 800
-        })
-    })
-    .then(res => res.json())
-    .then(() => loadData());
+
+fetch("/sensor",{
+
+method:"POST",
+
+headers:{
+"Content-Type":"application/json"
+},
+
+body:JSON.stringify({
+
+temperature:
+Math.floor(Math.random()*5)+28,
+
+humidity:
+Math.floor(Math.random()*20)+60,
+
+rain:value,
+
+light:value==1 ? 300 : 800,
+
+device_name:
+document.getElementById("deviceSelect").value
+
+})
+
+})
+.then(r=>r.json())
+.then(()=>load());
+
 }
 
-loadData();
-setInterval(loadData, 5000);
+function toggleDark(){
+
+document.body
+.classList.toggle("dark");
+
+}
+
+load();
+
+setInterval(load,5000);
+
 </script>
 
 </body>
 </html>
-    `);
+`);
+
 });
 
+// ADMIN PANEL
+app.get("/admin", (req, res) => {
+
+    res.send(`
+<!DOCTYPE html>
+<html>
+
+<head>
+
+<title>Admin Panel</title>
+
+<style>
+
+body{
+font-family:Arial;
+padding:20px;
+}
+
+table{
+border-collapse:collapse;
+width:100%;
+}
+
+th,td{
+border:1px solid #ddd;
+padding:10px;
+text-align:center;
+}
+
+th{
+background:#111827;
+color:white;
+}
+
+button{
+padding:6px 10px;
+cursor:pointer;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<h1>
+⚙️ Admin Panel Smart Clothesline
+</h1>
+
+<table>
+
+<thead>
+
+<tr>
+<th>ID</th>
+<th>Suhu</th>
+<th>Kelembaban</th>
+<th>Rain</th>
+<th>Light</th>
+<th>Waktu</th>
+<th>Aksi</th>
+</tr>
+
+</thead>
+
+<tbody id="tableData"></tbody>
+
+</table>
+
+<script>
+
+function loadTable(){
+
+fetch("/sensor")
+
+.then(r=>r.json())
+
+.then(data=>{
+
+let html = "";
+
+data.forEach(d=>{
+
+html += \`
+
+<tr>
+
+<td>\${d.id}</td>
+
+<td>\${d.temperature}°C</td>
+
+<td>\${d.humidity}%</td>
+
+<td>\${d.rain}</td>
+
+<td>\${d.light}</td>
+
+<td>
+\${new Date(d.created_at)
+.toLocaleString()}
+</td>
+
+<td>
+
+<button onclick="deleteData(\${d.id})">
+🗑 Hapus
+</button>
+
+</td>
+
+</tr>
+
+\`;
+
+});
+
+document.getElementById("tableData")
+.innerHTML = html;
+
+});
+
+}
+
+function deleteData(id){
+
+fetch("/sensor/"+id,{
+method:"DELETE"
+})
+.then(()=>loadTable());
+
+}
+
+loadTable();
+
+setInterval(loadTable,5000);
+
+</script>
+
+</body>
+</html>
+`);
+
+});
+
+// SERVER
 app.listen(PORT, () => {
-    console.log("Server berjalan di http://localhost:" + PORT);
+
+    console.log(
+        "🚀 Server berjalan di http://localhost:" + PORT
+    );
+
 });
